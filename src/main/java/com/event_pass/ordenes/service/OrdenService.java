@@ -1,3 +1,4 @@
+
 package com.event_pass.ordenes.service;
 
 import java.util.List;
@@ -5,6 +6,8 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.event_pass.ordenes.client.EventosClient;
@@ -28,6 +31,7 @@ public class OrdenService {
     private final EventosClient eventosClient;
     private final TicketsClient ticketsClient;
     private final JwtTokenService jwtTokenService;
+    private final SqsNotificationService sqsNotificationService;
 
     @Transactional
     public OrdenResponseDTO crearOrden(CrearOrdenRequestDTO request, String authorization) {
@@ -75,6 +79,22 @@ public class OrdenService {
 
         orden.setEstado(EstadoOrden.EMITIDA);
         ordenRepository.save(orden);
+
+        Long ordenId = orden.getId();
+        Long eventoId = orden.getEventoId();
+        Integer cantidad = orden.getCantidad();
+
+        TransactionSynchronizationManager.registerSynchronization(
+            new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sqsNotificationService.notificarOrdenConfirmada(
+                        ordenId, eventoId, cantidad
+                    );
+                }
+            }
+        );
+
         return respuesta(orden, null, tickets);
     }
 
